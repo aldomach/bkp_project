@@ -160,14 +160,13 @@ class ProjectBackup:
                                 print(f"  [ignorado] {file_path.relative_to(self.source_dir)} (destino del backup)")
                             continue
 
-                        # Con --same-dir, ignorar backups anteriores del mismo proyecto
-                        # a menos que se use --include-backups
-                        if self.same_dir and not self.include_backups:
-                            if self._is_auto_backup_zip(file_path):
-                                files_ignored += 1
-                                if self.verbose:
-                                    print(f"  [ignorado] {file_path.relative_to(self.source_dir)} (backup anterior)")
-                                continue
+                        # Ignorar backups anteriores generados por este script
+                        # a menos que se fuerce con --include-backups
+                        if not self.include_backups and self._is_auto_backup_zip(file_path):
+                            files_ignored += 1
+                            if self.verbose:
+                                print(f"  [ignorado] {file_path.relative_to(self.source_dir)} (backup anterior)")
+                            continue
 
                         if self._should_ignore(file_path):
                             files_ignored += 1
