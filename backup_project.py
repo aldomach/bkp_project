@@ -50,10 +50,11 @@ class ProjectBackup:
     ]
 
     def __init__(self, source_dir=None, output_dir=None, same_dir=False, flat=False,
-                 name=None, extra_ignore=None, no_gitignore=False, verbose=False, include_backups=False):
+                 name=None, extra_ignore=None, no_gitignore=False, verbose=False, include_backups=False, wrap_dir=False):
         self.source_dir = Path(source_dir).resolve() if source_dir else Path.cwd().resolve()
         self.same_dir = same_dir
         self.include_backups = include_backups
+        self.wrap_dir = wrap_dir
         self.custom_name = name
         self.no_gitignore = no_gitignore
         self.verbose = verbose
@@ -174,7 +175,7 @@ class ProjectBackup:
                                 print(f"  [ignorado] {file_path.relative_to(self.source_dir)}")
                             continue
 
-                        arcname = file_path.relative_to(self.source_dir.parent)
+                        arcname = file_path.relative_to(self.source_dir.parent if self.wrap_dir else self.source_dir)
 
                         try:
                             zipf.write(file_path, arcname)
@@ -222,6 +223,8 @@ ejemplos:
   backup_project.py -v                       # modo verbose (lista cada archivo)
   backup_project.py --no-gitignore          # ignorar el archivo .gitignore
   backup_project.py -s -B                    # incluir backups anteriores en el nuevo ZIP
+  backup_project.py -w                       # ZIP contiene carpeta raíz: proyecto/archivo.txt
+  backup_project.py -s -w -B                 # todo junto
         """
     )
 
@@ -264,6 +267,11 @@ ejemplos:
         help='No leer ni aplicar el archivo .gitignore'
     )
     parser.add_argument(
+        '-w', '--wrap-dir',
+        action='store_true',
+        help='Incluir el directorio raíz del proyecto dentro del ZIP (por defecto solo se guarda el contenido)'
+    )
+    parser.add_argument(
         '-B', '--include-backups',
         action='store_true',
         help='Incluir backups anteriores (patron nombre_YYYYMMDD_HHMMSS.zip) al usar --same-dir'
@@ -289,6 +297,7 @@ ejemplos:
         extra_ignore=args.exclude,
         no_gitignore=args.no_gitignore,
         verbose=args.verbose,
+        wrap_dir=args.wrap_dir,
         include_backups=args.include_backups,
     )
 
