@@ -144,6 +144,13 @@ class ProjectBackup:
                     for file in files:
                         file_path = root_path / file
 
+                        # Nunca incluir el propio archivo que se está generando
+                        if file_path.resolve() == backup_path.resolve():
+                            files_ignored += 1
+                            if self.verbose:
+                                print(f"  [ignorado] {file_path.relative_to(self.source_dir)} (destino del backup)")
+                            continue
+
                         if self._should_ignore(file_path):
                             files_ignored += 1
                             if self.verbose:
