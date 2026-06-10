@@ -50,9 +50,10 @@ class ProjectBackup:
     ]
 
     def __init__(self, source_dir=None, output_dir=None, same_dir=False, flat=False,
-                 name=None, extra_ignore=None, no_gitignore=False, verbose=False):
+                 name=None, extra_ignore=None, no_gitignore=False, verbose=False, include_backups=False):
         self.source_dir = Path(source_dir).resolve() if source_dir else Path.cwd().resolve()
         self.same_dir = same_dir
+        self.include_backups = include_backups
         self.custom_name = name
         self.no_gitignore = no_gitignore
         self.verbose = verbose
@@ -116,6 +117,14 @@ class ProjectBackup:
 
         return False
 
+
+    def _is_auto_backup_zip(self, path):
+        """Detecta ZIPs generados por este script con el patrón nombre_YYYYMMDD_HHMMSS.zip"""
+        import re
+        name = path.name
+        pattern = re.compile(r'^.+_\d{8}_\d{6}\.zip$')
+        return bool(pattern.match(name))
+
     def create_backup(self):
         """Crea el archivo de backup"""
         dir_name = self.source_dir.name
@@ -150,6 +159,15 @@ class ProjectBackup:
                             if self.verbose:
                                 print(f"  [ignorado] {file_path.relative_to(self.source_dir)} (destino del backup)")
                             continue
+
+                        # Con --same-dir, ignorar backups anteriores del mismo proyecto
+                        # a menos que se use --include-backups
+                        if self.same_dir and not self.include_backups:
+                            if self._is_auto_backup_zip(file_path):
+                                files_ignored += 1
+                                if self.verbose:
+                                    print(f"  [ignorado] {file_path.relative_to(self.source_dir)} (backup anterior)")
+                                continue
 
                         if self._should_ignore(file_path):
                             files_ignored += 1
@@ -204,6 +222,7 @@ ejemplos:
   backup_project.py -x "*.csv" "*.db"       # ignorar patrones adicionales
   backup_project.py -v                       # modo verbose (lista cada archivo)
   backup_project.py --no-gitignore          # ignorar el archivo .gitignore
+  backup_project.py -s -B                    # incluir backups anteriores en el nuevo ZIP
         """
     )
 
@@ -246,6 +265,11 @@ ejemplos:
         help='No leer ni aplicar el archivo .gitignore'
     )
     parser.add_argument(
+        '-B', '--include-backups',
+        action='store_true',
+        help='Incluir backups anteriores (patron nombre_YYYYMMDD_HHMMSS.zip) al usar --same-dir'
+    )
+    parser.add_argument(
         '-v', '--verbose',
         action='store_true',
         help='Mostrar cada archivo procesado o ignorado'
@@ -266,6 +290,7 @@ ejemplos:
         extra_ignore=args.exclude,
         no_gitignore=args.no_gitignore,
         verbose=args.verbose,
+        include_backups=args.include_backups,
     )
 
     success = backup.create_backup()
