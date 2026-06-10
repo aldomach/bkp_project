@@ -7,6 +7,7 @@ Ignora archivos según .gitignore y patrones comunes
 import os
 import sys
 import zipfile
+import argparse
 from datetime import datetime
 from pathlib import Path
 import fnmatch
@@ -48,11 +49,28 @@ class ProjectBackup:
         'node_modules',
     ]
 
-    def __init__(self, source_dir=None):
-        self.source_dir = Path(source_dir) if source_dir else Path.cwd()
+    def __init__(self, source_dir=None, output_dir=None, same_dir=False,
+                 name=None, extra_ignore=None, no_gitignore=False, verbose=False):
+        self.source_dir = Path(source_dir).resolve() if source_dir else Path.cwd().resolve()
+        self.same_dir = same_dir
+        self.custom_name = name
+        self.no_gitignore = no_gitignore
+        self.verbose = verbose
         self.ignore_patterns = self.DEFAULT_IGNORE_PATTERNS.copy()
+        if extra_ignore:
+            self.ignore_patterns.extend(extra_ignore)
         self.gitignore_patterns = []
-        self._load_gitignore()
+        if not no_gitignore:
+            self._load_gitignore()
+
+        # Resolver directorio de salida
+        if output_dir:
+            self.output_dir = Path(output_dir).resolve()
+        elif same_dir:
+            self.output_dir = self.source_dir
+        else:
+            dir_name = self.source_dir.name
+            self.output_dir = self.source_dir.parent / f"{dir_name}_bkp"
 
     def _load_gitignore(self):
         """Carga patrones del archivo .gitignore si existe"""
@@ -62,7 +80,6 @@ class ProjectBackup:
                 with open(gitignore_path, 'r', encoding='utf-8') as f:
                     for line in f:
                         line = line.strip()
-                        # Ignorar comentarios y líneas vacías
                         if line and not line.startswith('#'):
                             self.gitignore_patterns.append(line)
             except Exception as e:
@@ -73,7 +90,6 @@ class ProjectBackup:
         path_str = str(path)
         name = path.name
 
-        # Verificar patrones por defecto
         for pattern in self.ignore_patterns:
             if fnmatch.fnmatch(name, pattern):
                 return True
@@ -82,18 +98,13 @@ class ProjectBackup:
             if fnmatch.fnmatch(path_str, f'*/{pattern}/*'):
                 return True
 
-        # Verificar patrones de .gitignore
         for pattern in self.gitignore_patterns:
-            # Manejar diferentes tipos de patrones de gitignore
             pattern = pattern.rstrip('/')
-            
             if pattern.startswith('/'):
-                # Patrón desde la raíz del proyecto
                 pattern = pattern[1:]
                 if fnmatch.fnmatch(name, pattern):
                     return True
             else:
-                # Patrón que puede aparecer en cualquier parte
                 if fnmatch.fnmatch(name, pattern):
                     return True
                 if fnmatch.fnmatch(path_str, f'*/{pattern}'):
@@ -105,15 +116,14 @@ class ProjectBackup:
 
     def create_backup(self):
         """Crea el archivo de backup"""
-        # Generar nombre del archivo
         dir_name = self.source_dir.name
         timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
-        backup_name = f"{dir_name}_{timestamp}.zip"
-        
-        # Directorio de destino (carpeta {proyecto}_bkp en el directorio padre)
-        backup_dir = self.source_dir.parent / f"{dir_name}_bkp"
-        backup_dir.mkdir(exist_ok=True)  # Crear carpeta si no existe
-        backup_path = backup_dir / backup_name
+        backup_name = self.custom_name if self.custom_name else f"{dir_name}_{timestamp}.zip"
+        if self.custom_name and not self.custom_name.endswith('.zip'):
+            backup_name += '.zip'
+
+        self.output_dir.mkdir(parents=True, exist_ok=True)
+        backup_path = self.output_dir / backup_name
 
         print(f"Creando backup de: {self.source_dir}")
         print(f"Destino: {backup_path}")
@@ -124,28 +134,28 @@ class ProjectBackup:
 
         try:
             with zipfile.ZipFile(backup_path, 'w', zipfile.ZIP_DEFLATED) as zipf:
-                # Recorrer todos los archivos del directorio
                 for root, dirs, files in os.walk(self.source_dir):
                     root_path = Path(root)
-                    
-                    # Filtrar directorios a ignorar (modifica dirs in-place)
+
                     dirs[:] = [d for d in dirs if not self._should_ignore(root_path / d)]
-                    
-                    # Procesar archivos
+
                     for file in files:
                         file_path = root_path / file
-                        
+
                         if self._should_ignore(file_path):
                             files_ignored += 1
+                            if self.verbose:
+                                print(f"  [ignorado] {file_path.relative_to(self.source_dir)}")
                             continue
-                        
-                        # Calcular ruta relativa para el zip
+
                         arcname = file_path.relative_to(self.source_dir.parent)
-                        
+
                         try:
                             zipf.write(file_path, arcname)
                             files_added += 1
-                            if files_added % 10 == 0:
+                            if self.verbose:
+                                print(f"  [+] {file_path.relative_to(self.source_dir)}")
+                            elif files_added % 10 == 0:
                                 print(f"Archivos procesados: {files_added}", end='\r')
                         except Exception as e:
                             print(f"\nAdvertencia: No se pudo agregar {file_path}: {e}")
@@ -156,12 +166,11 @@ class ProjectBackup:
             print(f"  Archivos ignorados: {files_ignored}")
             print(f"  Tamaño: {backup_path.stat().st_size / (1024*1024):.2f} MB")
             print(f"  Ubicación: {backup_path}")
-            
+
             return True
 
         except Exception as e:
             print(f"\n✗ Error al crear el backup: {e}")
-            # Intentar eliminar archivo parcial
             if backup_path.exists():
                 try:
                     backup_path.unlink()
@@ -171,13 +180,78 @@ class ProjectBackup:
 
 
 def main():
-    """Función principal"""
-    # Obtener directorio del argumento o usar el actual
-    source_dir = sys.argv[1] if len(sys.argv) > 1 else None
-    
-    backup = ProjectBackup(source_dir)
+    parser = argparse.ArgumentParser(
+        prog='backup_project',
+        description='Crea un backup ZIP de un proyecto Python, respetando .gitignore.',
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+ejemplos:
+  backup_project.py                          # backup del directorio actual → ../proyecto_bkp/
+  backup_project.py -s                       # backup en la misma carpeta del proyecto
+  backup_project.py -o /ruta/destino        # backup en directorio específico
+  backup_project.py /ruta/proyecto -s       # backup de otro proyecto, misma carpeta
+  backup_project.py -n mi_backup            # nombre personalizado (se agrega .zip si falta)
+  backup_project.py -x "*.csv" "*.db"       # ignorar patrones adicionales
+  backup_project.py -v                       # modo verbose (lista cada archivo)
+  backup_project.py --no-gitignore          # ignorar el archivo .gitignore
+        """
+    )
+
+    parser.add_argument(
+        'source',
+        nargs='?',
+        default=None,
+        metavar='DIRECTORIO',
+        help='Directorio del proyecto a respaldar (por defecto: directorio actual)'
+    )
+    parser.add_argument(
+        '-o', '--output',
+        metavar='DIRECTORIO',
+        help='Directorio donde guardar el backup'
+    )
+    parser.add_argument(
+        '-s', '--same-dir',
+        action='store_true',
+        help='Guardar el backup dentro del mismo directorio del proyecto'
+    )
+    parser.add_argument(
+        '-n', '--name',
+        metavar='NOMBRE',
+        help='Nombre del archivo ZIP (por defecto: proyecto_YYYYMMDD_HHMMSS.zip)'
+    )
+    parser.add_argument(
+        '-x', '--exclude',
+        nargs='+',
+        metavar='PATRÓN',
+        help='Patrones adicionales a ignorar (ej: "*.csv" "*.db")'
+    )
+    parser.add_argument(
+        '--no-gitignore',
+        action='store_true',
+        help='No leer ni aplicar el archivo .gitignore'
+    )
+    parser.add_argument(
+        '-v', '--verbose',
+        action='store_true',
+        help='Mostrar cada archivo procesado o ignorado'
+    )
+
+    args = parser.parse_args()
+
+    if args.output and args.same_dir:
+        parser.error("No se pueden usar --output y --same-dir al mismo tiempo.")
+
+    backup = ProjectBackup(
+        source_dir=args.source,
+        output_dir=args.output,
+        same_dir=args.same_dir,
+        name=args.name,
+        extra_ignore=args.exclude,
+        no_gitignore=args.no_gitignore,
+        verbose=args.verbose,
+    )
+
     success = backup.create_backup()
-    
     sys.exit(0 if success else 1)
 
 
