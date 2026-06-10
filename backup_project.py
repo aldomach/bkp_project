@@ -49,7 +49,7 @@ class ProjectBackup:
         'node_modules',
     ]
 
-    def __init__(self, source_dir=None, output_dir=None, same_dir=False,
+    def __init__(self, source_dir=None, output_dir=None, same_dir=False, flat=False,
                  name=None, extra_ignore=None, no_gitignore=False, verbose=False):
         self.source_dir = Path(source_dir).resolve() if source_dir else Path.cwd().resolve()
         self.same_dir = same_dir
@@ -68,6 +68,8 @@ class ProjectBackup:
             self.output_dir = Path(output_dir).resolve()
         elif same_dir:
             self.output_dir = self.source_dir
+        elif flat:
+            self.output_dir = self.source_dir.parent
         else:
             dir_name = self.source_dir.name
             self.output_dir = self.source_dir.parent / f"{dir_name}_bkp"
@@ -188,6 +190,7 @@ def main():
 ejemplos:
   backup_project.py                          # backup del directorio actual → ../proyecto_bkp/
   backup_project.py -s                       # backup en la misma carpeta del proyecto
+  backup_project.py -f                       # backup en ../proyecto_YYYYMMDD_HHMMSS.zip (sin subcarpeta)
   backup_project.py -o /ruta/destino        # backup en directorio específico
   backup_project.py /ruta/proyecto -s       # backup de otro proyecto, misma carpeta
   backup_project.py -n mi_backup            # nombre personalizado (se agrega .zip si falta)
@@ -215,6 +218,11 @@ ejemplos:
         help='Guardar el backup dentro del mismo directorio del proyecto'
     )
     parser.add_argument(
+        '-f', '--flat',
+        action='store_true',
+        help='Guardar el ZIP directamente en el directorio padre (sin crear subcarpeta _bkp)'
+    )
+    parser.add_argument(
         '-n', '--name',
         metavar='NOMBRE',
         help='Nombre del archivo ZIP (por defecto: proyecto_YYYYMMDD_HHMMSS.zip)'
@@ -238,13 +246,15 @@ ejemplos:
 
     args = parser.parse_args()
 
-    if args.output and args.same_dir:
-        parser.error("No se pueden usar --output y --same-dir al mismo tiempo.")
+    dest_flags = sum([bool(args.output), args.same_dir, args.flat])
+    if dest_flags > 1:
+        parser.error("Las opciones --output, --same-dir y --flat son mutuamente excluyentes.")
 
     backup = ProjectBackup(
         source_dir=args.source,
         output_dir=args.output,
         same_dir=args.same_dir,
+        flat=args.flat,
         name=args.name,
         extra_ignore=args.exclude,
         no_gitignore=args.no_gitignore,
